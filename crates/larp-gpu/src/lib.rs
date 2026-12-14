@@ -15,6 +15,7 @@
 //! share, [`console`] which console model the title sees. Planned:
 //! `present` (swap chain).
 
+pub mod uma;
 mod submitzones;
 mod submitahead;
 pub mod framewaits;

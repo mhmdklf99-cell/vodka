@@ -1438,6 +1438,7 @@ fn upload_then<R>(len: u64, may: impl Fn(&Queue) -> bool, then: impl FnOnce(&mut
             Ok((cut, _)) => {
                 let ahead = shared && q.make_ahead();
                 let r = then(q, cut);
+                crate::uma::add(crate::uma::UPLOAD, len);
                 drop(g);
                 drop(gone);
                 if ahead {
@@ -1498,6 +1499,7 @@ fn upload_then<R>(len: u64, may: impl Fn(&Queue) -> bool, then: impl FnOnce(&mut
     }
     let (cut, spare) = q.cut(len, Some(made)).ok()?;
     let r = then(q, cut);
+    crate::uma::add(crate::uma::UPLOAD, len);
     drop(g);
     drop(spare);
     Some(r)

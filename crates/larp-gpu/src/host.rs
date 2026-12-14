@@ -1745,7 +1745,7 @@ static HITCH_DRAWN_PREV: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 
 #[inline]
 pub(crate) fn note_hitch_us(slot: usize, us: u64) {
-    if us > 0 && hitch_threshold_us() != 0 {
+    if us > 0 && (hitch_threshold_us() != 0 || crate::uma::tracing_on()) {
         HITCH_US[slot].fetch_add(us, Ordering::Relaxed);
     }
 }
@@ -10795,7 +10795,10 @@ impl Host {
         let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::Begin);
         // One submission at a time from preparation to copy-back: snapshots
         // and the ranges shaders write are per host copy, not per submission.
-        let mut submitted = submitted.unwrap_or_else(|| self.submitted.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut submitted = submitted.unwrap_or_else(|| {
+            let _lock = crate::uma::Timer::start(crate::uma::LOCK);
+            self.submitted.lock().unwrap_or_else(|e| e.into_inner())
+        });
         let locked = std::time::Instant::now();
         crate::cardmem::placeline::mover();
         crate::submitzones::to(crate::submitzones::Place::Plan);
@@ -10910,6 +10913,7 @@ impl Host {
         // The ranges shaders write are counted for it (with the relay).
         crate::shadow::preparing(this_submission);
         let started = std::time::Instant::now();
+        let cpu_start = crate::uma::cpu_us();
         note_hitch_us(HITCH_PRE_PREP, (started - locked).as_micros() as u64);
         #[cfg(feature = "diagnostics")]
         let (lock, before) = ((locked - called).as_micros() as u64, (started - locked).as_micros() as u64);
@@ -11282,6 +11286,10 @@ impl Host {
             false
         };
         let prepared = std::time::Instant::now();
+        if let Some(start) = cpu_start && let Some(end) = crate::uma::cpu_us() {
+            crate::uma::add(crate::uma::CPU, end.saturating_sub(start));
+            crate::uma::add(crate::uma::CPU_SAMPLES, 1);
+        }
         // What the lists touch, kept with the flight for the other queue's
         // work while they may run; the lists behind the other queue's
         // flights they need. (Every signal of a host queue is made under the
@@ -11461,6 +11469,7 @@ impl Host {
                         working(false);
                         let _waiting = crate::submitzones::within(crate::submitzones::Kind::Landings);
                         let _noted = crate::stall::doing(crate::stall::Doing::CardWait, this_submission);
+                        let _fence = crate::uma::Timer::start(crate::uma::FENCE);
                         let on_slow = || {
                             #[cfg(feature = "diagnostics")]
                             {
@@ -14366,6 +14375,7 @@ fn wait_long(event: HANDLE, what: &str) {
 /// does not end, a fence nothing signals) or not; a removed device found
 /// after that ends the run ([`wait_long`]).
 fn wait_card(event: HANDLE, what: &'static str) {
+    let _fence = crate::uma::Timer::start(crate::uma::FENCE);
     let _noted = crate::stall::doing(crate::stall::Doing::CardWait, 0);
     if cardwait::mode() != cardwait::Mode::Off {
         cardwait::wait(event, what, || {
@@ -15020,6 +15030,10 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
+            if crate::uma::tracing_on() {
+                crate::uma::frame(dt_us, frame_draws, h_us[HITCH_PREP], h_us[HITCH_THIN_WAIT],
+                    h_us[HITCH_GPU_WAIT], h_us[HITCH_PRESENT]);
+            }
             if thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active() {
                 // Samples overlap across workers and nested waits. They
                 // cannot be summed or subtracted from wall-clock time.

@@ -677,6 +677,7 @@ pub(super) fn pipeline(
     }
     let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(KINDS.len() - 1);
     let began = Instant::now();
+    let _pso = crate::uma::Timer::start(crate::uma::PSO_US);
     let (found, replace) = match read(name) {
         Found::Blob(blob) => {
             let created = Instant::now();
@@ -686,6 +687,7 @@ pub(super) fn pipeline(
             };
             match made {
                 Ok(pso) => {
+                    crate::uma::add(crate::uma::HIT, 1);
                     COUNTS.with_blob[kind].add(created.elapsed());
                     COUNTS.blob_bytes[kind].fetch_add(blob.len() as u64, Relaxed);
                     LOADED.fetch_add(1, Relaxed);
@@ -736,6 +738,7 @@ pub(super) fn pipeline(
         let _call = call("make", name);
         create(Attempt { name, cached: None })?
     };
+    crate::uma::add(crate::uma::MAKE, 1);
     COUNTS.without[kind].add(created.elapsed());
     MADE.fetch_add(1, Relaxed);
     crate::host::trail(|| {

@@ -499,7 +499,10 @@ impl Sending {
         static SUBMISSIONS: AtomicU64 = AtomicU64::new(0);
         Sending {
             submission: SUBMISSIONS.fetch_add(1, Ordering::Relaxed) + 1,
-            clock: host.queue_clock(queue).map_or(0, |(now, _)| now),
+            clock: host.queue_clock(queue).map_or(0, |(now, hz)| {
+                crate::uma::frequency(queue, hz);
+                now
+            }),
             behind: WAITS[queue].swap(0, Ordering::Relaxed),
         }
     }
@@ -673,6 +676,7 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     let t = unsafe { std::slice::from_raw_parts(stamps.at, m.closed + usize::from(m.probed)) };
     if times() {
         sum(queue, &m.marks, t);
+        crate::uma::add(crate::uma::GPU + queue, t[m.closed - 1].saturating_sub(t[0]));
         // The list's end: its close, or behind the read-back a close that
         // measured it took first, so that the time to the next list holds
         // one read-back as any list's does.

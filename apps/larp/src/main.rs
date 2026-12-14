@@ -188,6 +188,9 @@ enum Command {
         /// programs share, or to run as a smaller card.
         #[arg(long, value_name = "MB")]
         card_budget: Option<u64>,
+        /// Comma-separated optional UMA controls. Empty preserves stock policy.
+        #[arg(long, default_value = "")]
+        uma: String,
         /// Arguments for the title, after `--` (it reads the whole command
         /// line; a title that relaunches itself passes some).
         #[arg(last = true)]
@@ -295,8 +298,10 @@ fn main() -> Result<()> {
             console,
             stream_budget,
             card_budget,
+            uma,
             title_args,
         } => {
+            larp_gpu::uma::configure(&uma).map_err(anyhow::Error::msg)?;
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
                 mods::start_ultrawide(exe.parent());

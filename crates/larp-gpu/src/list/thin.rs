@@ -323,7 +323,11 @@ impl Front {
             recording.clone().run_guarded();
             return;
         }
-        held(&READY).push_back(recording.clone());
+        {
+            let mut ready = held(&READY);
+            ready.push_back(recording.clone());
+            if crate::uma::tracing_on() { crate::uma::DEPTH.fetch_max(ready.len() as u64, Relaxed); }
+        }
         WORK.notify_one();
     }
 
@@ -960,6 +964,7 @@ fn start() {
                         ready = WORK.wait(ready).unwrap_or_else(|e| e.into_inner());
                     }
                 };
+                let _busy = crate::uma::Timer::start(crate::uma::WORK);
                 while let Some(next) = recording.run_slice(true) {
                     recording = next;
                 }
@@ -969,6 +974,8 @@ fn start() {
         let thread = crate::pipeline::worker_builder().name(format!("larp-list-{i}"));
         if let Err(e) = thread.spawn(worker) {
             tracing::warn!(error = %e, "deferred lists: a thread less to translate them");
+        } else {
+            crate::uma::WORKERS.fetch_add(1, Relaxed);
         }
     }
     tracing::info!(
@@ -1115,7 +1122,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
     let incomplete = pending.len();
     if !pending.is_empty() {
         let mut run_inline = |rec: Arc<Recording>| {
-            let start = (threshold != 0).then(std::time::Instant::now);
+            let start = (threshold != 0 || crate::uma::tracing_on()).then(std::time::Instant::now);
             rec.run_guarded();
             if let Some(start) = start {
                 inline_us += start.elapsed().as_micros() as u64;
@@ -1153,7 +1160,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
             let target = &pending[0];
             let inner = held(&target.inner);
             if !target.done() {
-                let start = (threshold != 0).then(std::time::Instant::now);
+                let start = (threshold != 0 || crate::uma::tracing_on()).then(std::time::Instant::now);
                 target.wait_for_change(inner, true, std::time::Duration::from_millis(1));
                 if let Some(start) = start {
                     sleep_us += start.elapsed().as_micros() as u64;
@@ -1185,6 +1192,8 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
         }
     }
     let total_us = thin_t0.elapsed().as_micros() as u64;
+    crate::uma::add(crate::uma::INLINE, inline_us);
+    crate::uma::add(crate::uma::SLEEP, sleep_us);
     crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
     if threshold != 0 && total_us >= threshold {
         tracing::info!(
