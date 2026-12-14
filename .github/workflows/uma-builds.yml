@@ -42,18 +42,24 @@ jobs:
       - name: Run source regressions
         if: matrix.variant == 'combined'
         run: docker run --rm -v "$PWD/job:/job" uma-builder bash /job/tools/linux/uma/check
-      - name: Compile and package the pinned runtime
+      - name: Compile the pinned runtime
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm -v "$PWD/job:/job" uma-builder bash -ec '
-            bash tools/linux/uma/build-gnu /job/src /job/portable "$1"
-            bash tools/scripts/uma-delivery/package "$1" /job/portable /job/out
-          ' bash "$VARIANT"
+          docker run --rm -v "$PWD/job:/job" uma-builder \
+            bash tools/linux/uma/build-gnu /job/src /job/portable "$VARIANT"
+      - name: Package and verify as the runner user
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/uma-delivery/package "$VARIANT" job/portable job/out
           cd job/out
           sha256sum -c "VODKA-UMA-$VARIANT.tar.gz.sha256"
-          tar -xzf "VODKA-UMA-$VARIANT.tar.gz"
-          (cd delivery && sha256sum -c --quiet SHA256SUMS)
+          verify=$(mktemp -d)
+          tar -xzf "VODKA-UMA-$VARIANT.tar.gz" -C "$verify"
+          cd "$verify/delivery"
+          sha256sum -c --quiet SHA256SUMS
+          (cd "$VARIANT" && sha256sum -c --quiet "$GITHUB_WORKSPACE/scripts/uma-delivery/runtime-files.sha256")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: VODKA-UMA-${{ matrix.variant }}
