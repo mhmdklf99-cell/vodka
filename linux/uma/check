@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Standalone source checks. No game, Wine, shader compiler or SDK is used.
+set -euo pipefail
+cd "$(dirname -- "$0")/../.."
+export RUSTUP_TOOLCHAIN=1.98.1
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+for script in linux/*.sh linux/tests/*.sh linux/uma/{launch,test.sh,build-gnu,check}; do bash -n "$script"; done
+shellcheck -x linux/*.sh linux/tests/*.sh linux/uma/{launch,test.sh,build-gnu,check}
+bash linux/tests/launcher.sh
+timeout 30 bash linux/uma/test.sh
+python3 -B linux/uma/test_trace.py
+for module in crates/larp-gpu/src/uma/policy.rs crates/larp-game/src/settings.rs; do
+    rustc --edition 2024 --test "$module" -o "$scratch/test"
+    "$scratch/test"
+done
+cargo test --locked --lib -j 4 -p larp-core -p larp-formats -p larp-pipeline -p larp-deflate -p larp-opus

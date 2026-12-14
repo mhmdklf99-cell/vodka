@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build one revision using a preinstalled public Rust/MinGW-w64 toolchain.
+set -euo pipefail
+[[ $# == 3 && ! -e $2 ]] || { echo "usage: build-gnu SOURCE NEW-OUTPUT BUILD-ID" >&2; exit 2; }
+src=$(realpath -e -- "$1")
+out=$(realpath -m -- "$2")
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+export RUSTUP_TOOLCHAIN=1.98.1 VODKA_BUILD_ID=$3
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=32
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS='-C target-cpu=x86-64-v3'
+export CARGO_TARGET_DIR="$src/target"
+target=x86_64-pc-windows-gnu
+cd "$src"
+"${DXC:-dxc}" --version
+rustc -V
+cargo build --locked --release --target "$target" -j 4 -p larp
+mkdir -p -- "$out/linux"
+cp "target/$target/release/vodka.exe" LICENSE "$out/"
+cp -r target/shader-replace "$out/"
+cp linux/{run,common}.sh "$out/linux/"
+cp -r "$here" "$out/linux/uma"
+for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do
+    lib=$(x86_64-w64-mingw32-g++-posix -print-file-name="$dll")
+    [[ -f $lib ]] || lib=/usr/x86_64-w64-mingw32/lib/$dll
+    cp "$lib" "$out/"
+done
+x86_64-w64-mingw32-objdump -p "$out/vodka.exe" | grep 'DLL Name'

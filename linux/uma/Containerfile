@@ -1,0 +1,11 @@
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential git g++-mingw-w64-x86-64-posix python3 shellcheck
+WORKDIR /tmp
+RUN curl -fsSL https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o rustup-init && \
+    echo 'b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  rustup-init' | sha256sum -c - && \
+    chmod +x rustup-init && ./rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.98.1 --target x86_64-pc-windows-gnu
+RUN curl -fsSL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o dxc.tgz && \
+    echo 'f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  dxc.tgz' | sha256sum -c - && \
+    mkdir /opt/dxc && tar -xf dxc.tgz -C /opt/dxc
+ENV PATH="/root/.cargo/bin:/opt/dxc/bin:${PATH}"
+WORKDIR /job

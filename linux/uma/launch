@@ -31,7 +31,7 @@ done
 [[ $# == 1 && -e $1 ]] || { echo "Usage: launch [--preview] [--trace] [--gpu] [--opt NAME] [--low] [--fsr DIR] [--shortcut FILE] GAME" >&2; exit 2; }
 game=$(realpath -e -- "$1")
 [[ $data == /* ]] || { echo 'Expected an absolute Linux data path.' >&2; exit 2; }
-export VODKA_RUNNER=proton LARP_RESOLUTION=1280x720 LARP_DISPLAY_MODE=windowed
+export LARP_LOG=info VODKA_RUNNER=proton LARP_RESOLUTION=1280x720 LARP_DISPLAY_MODE=windowed
 export LARP_FRAME_RATE=30 LARP_FRAME_GENERATION=off LARP_UPSCALER=off
 unset LARP_UPSCALER_SCALE LARP_FSR_PATH LARP_XESS_FG
 if ((${#experiments[@]})); then
@@ -61,6 +61,9 @@ if [[ -n $shortcut ]]; then
     printf '"$@"\n' >> "$shortcut"
     chmod +x "$shortcut"
     exit
+fi
+if [[ -n ${LARP_THIN_THREADS:-} ]]; then
+    echo 'Warning: inherited LARP_THIN_THREADS takes precedence over the workers experiment.' >&2
 fi
 printf 'Requested Series S, windowed 1280x720, cap 30, FG off, external upscaler %s\nExpected INI for captured title %s\n' "$LARP_UPSCALER" "$ini"
 [[ ! -e $ini ]] || sha256sum -- "$ini"
