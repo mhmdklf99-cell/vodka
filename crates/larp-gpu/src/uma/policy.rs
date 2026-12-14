@@ -1,5 +1,6 @@
 //! Pure policies shared with standalone Linux regression tests.
 pub const TRACE: u32 = 1;
+pub const REUSE: u32 = 32;
 pub const FENCE: u32 = 16;
 pub const PREP: u32 = 8;
 pub const SCHEDULE: u32 = 4;
@@ -13,6 +14,7 @@ pub fn parse(text: &str) -> Result<u32, String> {
     for flag in text.split(',') {
         bits |= match flag {
             "trace" => TRACE,
+            "reuse" => REUSE,
             "fence" => FENCE,
             "prep" => PREP,
             "schedule" => SCHEDULE,
@@ -103,4 +105,42 @@ fn fence_boundaries() {
     assert!(completed(7, 7));
     assert!(completed(8, 7));
     assert!(!completed(u64::MAX, 7));
+}
+
+// First fit, then inspect at most four additional ranges. Exact fits
+// preserve larger holes for subsequent uploads. No lifetime or size change.
+pub fn upload_fit(free: &std::collections::BTreeMap<u64, u64>, len: u64) -> Option<(u64, u64)> {
+    let mut ranges = free.iter();
+    let (&at, &size) = ranges.find(|&(_, &n)| n >= len)?;
+    let mut best = (at, size);
+    if size != len {
+        for (&offset, &n) in ranges.take(4) {
+            if n >= len && n < best.1 {
+                best = (offset, n);
+            }
+            if n == len {
+                break;
+            }
+        }
+    }
+    Some(best)
+}
+#[test]
+fn fit_only_free_ranges() {
+    assert_eq!(parse("reuse"), Ok(REUSE));
+    let free = [(0, 16), (32, 2), (64, 8), (80, 4)].into_iter().collect();
+    assert_eq!(upload_fit(&free, 4), Some((80, 4)));
+    assert_eq!(upload_fit(&free, 5), Some((64, 8)));
+    assert_eq!(upload_fit(&free, 17), None);
+    for len in 1..=16 {
+        let (at, n) = upload_fit(&free, len).unwrap();
+        assert_eq!(free.get(&at), Some(&n));
+        assert!(n >= len);
+    }
+}
+#[test]
+fn switches_are_independent() {
+    let bits = parse("workers,schedule,prep,fence,reuse").unwrap();
+    assert_eq!(bits, 62);
+    assert_eq!(bits & TRACE, 0);
 }

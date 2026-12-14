@@ -336,7 +336,12 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
             .enumerate()
             .filter_map(|(i, h)| {
                 let h = h.as_ref()?;
-                let (&at, &n) = h.free.iter().find(|&(_, &n)| n >= len)?;
+                let (at, n) = if kind == Kind::Upload && crate::uma::on(crate::uma::policy::REUSE) {
+                    crate::uma::policy::upload_fit(&h.free, len)?
+                } else {
+                    let (&at, &n) = h.free.iter().find(|&(_, &n)| n >= len)?;
+                    (at, n)
+                };
                 Some((h.free_bytes, i, at, n))
             })
             .min_by_key(|&(free, ..)| free);
