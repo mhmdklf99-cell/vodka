@@ -924,7 +924,7 @@ fn threads() -> usize {
     // (+2.20 FPS / +5.4%) because 10 translators oversubscribe 6 physical cores
     // alongside the Xbox title threads. Half logical cores (6 on 12T, 8 on 16T+)
     // keeps both title and translator threads off each other's cores.
-    (cpus / 2).clamp(2, 8)
+    crate::uma::policy::translators(cpus, crate::uma::on(crate::uma::policy::WORKERS))
 }
 
 fn start() {
