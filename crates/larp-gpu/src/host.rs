@@ -10929,7 +10929,13 @@ impl Host {
         let mut lists = SUBMIT_LISTS.take();
         lists.clear();
         if lists.capacity() < 2 * runs.len() {
-            lists.reserve(2 * runs.len() - lists.capacity());
+            // reserve() counts from len (zero after clear), not capacity.
+            let additional = if crate::uma::on(crate::uma::policy::PREP) {
+                2 * runs.len()
+            } else {
+                2 * runs.len() - lists.capacity()
+            };
+            lists.reserve(additional);
         }
         // Where each run's lists start in `lists`.
         #[cfg(feature = "diagnostics")]

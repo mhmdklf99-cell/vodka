@@ -1,5 +1,6 @@
 //! Pure policies shared with standalone Linux regression tests.
 pub const TRACE: u32 = 1;
+pub const PREP: u32 = 8;
 pub const SCHEDULE: u32 = 4;
 pub const WORKERS: u32 = 2;
 
@@ -11,6 +12,7 @@ pub fn parse(text: &str) -> Result<u32, String> {
     for flag in text.split(',') {
         bits |= match flag {
             "trace" => TRACE,
+            "prep" => PREP,
             "schedule" => SCHEDULE,
             "workers" => WORKERS,
             _ => return Err(format!("unknown --uma option {flag:?}")),
@@ -62,4 +64,28 @@ fn longest_stable() {
     assert_eq!(parse("trace,schedule"), Ok(TRACE | SCHEDULE));
     assert_eq!(steal_index([2, 6, 6, 1].into_iter()), 1);
     assert_eq!(steal_index([0, 0].into_iter()), 0);
+}
+
+// Exact pairwise identity check for short batches avoids building a hash table.
+pub fn repeated<T: Copy + Eq>(values: &[T], null: T) -> bool {
+    values
+        .iter()
+        .enumerate()
+        .any(|(i, &value)| value != null && values[..i].contains(&value))
+}
+#[test]
+fn same_duplicate_semantics() {
+    assert_eq!(parse("prep"), Ok(PREP));
+    for mut bits in 0..4096 {
+        let v: [u8; 6] = std::array::from_fn(|_| {
+            let n = bits % 4;
+            bits /= 4;
+            n as u8
+        });
+        let mut seen = std::collections::HashSet::new();
+        assert_eq!(
+            repeated(&v, 0),
+            v.iter().any(|&x| x != 0 && !seen.insert(x))
+        );
+    }
 }

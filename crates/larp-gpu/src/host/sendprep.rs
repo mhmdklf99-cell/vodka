@@ -336,8 +336,13 @@ fn plan(lists: &[This]) -> Plan {
 
 fn plan_with(lists: &[This], threshold: u64) -> Plan {
     let n = lists.len();
-    let mut seen = super::FastSet::<This>::default();
-    if lists.iter().copied().filter(|list| !list.is_null()).any(|list| !seen.insert(list)) {
+    let duplicate = if n <= 8 && crate::uma::on(crate::uma::policy::PREP) {
+        crate::uma::policy::repeated(lists, std::ptr::null())
+    } else {
+        let mut seen = super::FastSet::<This>::default();
+        lists.iter().copied().filter(|list| !list.is_null()).any(|list| !seen.insert(list))
+    };
+    if duplicate {
         add(CUT_TWICE, 1);
         return Plan { bounds: vec![0, n], hosts: Vec::new(), summaries: Vec::new() };
     }
