@@ -486,6 +486,11 @@ pub fn load(path: PathBuf) {
         o.running = o.wanted;
         ours(o.def.target, o.written());
     }
+    for o in &opts {
+        if o.wanted.is_some() && o.env.is_some() {
+            tracing::info!(key = o.def.key, "settings: environment overrides INI");
+        }
+    }
     let set: Vec<String> = opts
         .iter()
         .filter(|o| o.wanted.is_some())

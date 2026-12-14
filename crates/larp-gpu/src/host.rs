@@ -14916,6 +14916,7 @@ fn hitch_copy_samples_straddle_the_second_counter_reset() {
 /// The frame rate, shown in the window's caption every second and logged
 /// every few seconds.
 struct Meter {
+    render_state: Option<([u32; 2], Option<[u32; 4]>, u32, bool)>,
     since: std::time::Instant,
     frames: u32,
     #[cfg(feature = "diagnostics")]
@@ -14938,6 +14939,7 @@ impl Meter {
     fn new() -> Self {
         let now = std::time::Instant::now();
         Meter {
+            render_state: None,
             since: now,
             frames: 0,
             #[cfg(feature = "diagnostics")]
@@ -14989,7 +14991,19 @@ impl Meter {
     }
 
     /// Counts a presented frame.
-    fn frame(&mut self, hwnd: HWND) {
+    fn frame(&mut self, hwnd: HWND, output: [u32; 2]) {
+        // Read observed values only. Querying the upscaler pick here could latch a setting early.
+        let dispatch = crate::dlss::dispatch_sizes();
+        let generated = crate::dlssfg::generated_each();
+        let xefg = crate::xefg::presents();
+        let state = (output, dispatch, generated, xefg);
+        if self.render_state != Some(state) {
+            self.render_state = Some(state);
+            let size = dispatch.map_or_else(|| "unobserved".to_owned(),
+                |[w, h, x, y]| format!("{w}x{h}->{x}x{y}"));
+            tracing::info!("UMA_CONFIG console={} output={}x{} last_dispatch={} generated_each={} xefg={} status={}",
+                crate::console::current().name(), output[0], output[1], size, generated, xefg, crate::dlss::status());
+        }
         let now = std::time::Instant::now();
         let h_us = HITCH_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
         let drawn_now = crate::draw::drawn();
@@ -15523,7 +15537,7 @@ impl Host {
         let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
         if dlssfg_presented {
-            p.meter.frame(p.hwnd);
+            p.meter.frame(p.hwnd, [p.width, p.height]);
             return Some(false);
         }
         // SAFETY: our swap chain, list and a live source texture.
@@ -15684,7 +15698,7 @@ impl Host {
                     present_ahead(flown, air, called.elapsed());
                 }
             }
-            p.meter.frame(p.hwnd);
+            p.meter.frame(p.hwnd, [p.width, p.height]);
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));
             #[cfg(not(feature = "diagnostics"))]

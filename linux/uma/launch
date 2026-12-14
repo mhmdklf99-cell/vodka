@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd "$here/../.." && pwd -P)
+data=${LARP_LINUX_DATA:-${LARP_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/vodka/data}}
+ini=$data/7952987A/settings.ini
+fsr="" shortcut="" low=no
+preview=()
+while (($#)); do
+    case $1 in
+        --fsr) fsr=$(realpath -e -- "$2"); shift 2 ;;
+        --shortcut) shortcut=$2; shift 2 ;;
+        --preview) preview=(--print-env); shift ;;
+        --low) low=yes; shift ;;
+        --*) echo "Unknown option $1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+[[ $# == 1 && -e $1 ]] || { echo "Usage: launch [--preview] [--low] [--fsr DIR] [--shortcut FILE] GAME" >&2; exit 2; }
+game=$(realpath -e -- "$1")
+[[ $data == /* ]] || { echo 'Expected an absolute Linux data path.' >&2; exit 2; }
+export VODKA_RUNNER=proton LARP_RESOLUTION=1280x720 LARP_DISPLAY_MODE=windowed
+export LARP_FRAME_RATE=30 LARP_FRAME_GENERATION=off LARP_UPSCALER=off
+unset LARP_UPSCALER_SCALE LARP_FSR_PATH
+options=()
+if [[ -n $fsr ]]; then
+    [[ -s $fsr/amd_fidelityfx_loader_dx12.dll ]] || { echo 'FSR loader missing' >&2; exit 2; }
+    export LARP_FSR_PATH=$fsr LARP_UPSCALER=fsr LARP_UPSCALER_SCALE=0.667
+    options+=(--fsr "$fsr")
+fi
+if [[ $low == yes ]]; then
+    options+=(--low)
+    if [[ ! -e $ini && ! -L $ini && -z $shortcut && ${#preview[@]} == 0 ]]; then
+        mkdir -p -- "$(dirname -- "$ini")"
+        (set -C; cat "$here/low.ini" > "$ini")
+    fi
+    if [[ -e $ini || -L $ini ]]; then
+        cmp -s "$here/low.ini" "$ini" || { echo "Existing settings differ. Back up and move $ini first." >&2; exit 2; }
+    fi
+    unset LARP_TEXTURE_DETAIL
+fi
+if [[ -n $shortcut ]]; then
+    (set -C; printf '#!/usr/bin/env bash\nexec ' > "$shortcut")
+    printf '%q ' "$here/launch" "${options[@]}" "$game" >> "$shortcut"
+    printf '"$@"\n' >> "$shortcut"
+    chmod +x "$shortcut"
+    exit
+fi
+printf 'Requested Series S, windowed 1280x720, cap 30, FG off, external upscaler %s\nExpected INI for captured title %s\n' "$LARP_UPSCALER" "$ini"
+[[ ! -e $ini ]] || sha256sum -- "$ini"
+exec bash "$root/linux/run.sh" "${preview[@]}" "$game" -- --console series-s
