@@ -6,23 +6,39 @@ data=${LARP_LINUX_DATA:-${LARP_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/vo
 ini=$data/7952987A/settings.ini
 fsr="" shortcut="" low=no
 preview=()
+experiments=()
+options=()
+runtime=()
 while (($#)); do
     case $1 in
         --fsr) fsr=$(realpath -e -- "$2"); shift 2 ;;
         --shortcut) shortcut=$2; shift 2 ;;
+        --trace) experiments+=(trace); options+=(--trace); shift ;;
+        --gpu) export LARP_CARD_TIMES=1; options+=(--gpu); shift ;;
+        --opt)
+            case $2 in
+                workers|schedule|prep|fence|reuse) experiments+=("$2");;
+                all) experiments+=(workers schedule prep fence reuse);;
+                *) echo "Unknown experiment $2" >&2; exit 2;;
+            esac
+            options+=(--opt "$2"); shift 2;;
         --preview) preview=(--print-env); shift ;;
         --low) low=yes; shift ;;
         --*) echo "Unknown option $1" >&2; exit 2 ;;
         *) break ;;
     esac
 done
-[[ $# == 1 && -e $1 ]] || { echo "Usage: launch [--preview] [--low] [--fsr DIR] [--shortcut FILE] GAME" >&2; exit 2; }
+[[ $# == 1 && -e $1 ]] || { echo "Usage: launch [--preview] [--trace] [--gpu] [--opt NAME] [--low] [--fsr DIR] [--shortcut FILE] GAME" >&2; exit 2; }
 game=$(realpath -e -- "$1")
 [[ $data == /* ]] || { echo 'Expected an absolute Linux data path.' >&2; exit 2; }
 export VODKA_RUNNER=proton LARP_RESOLUTION=1280x720 LARP_DISPLAY_MODE=windowed
 export LARP_FRAME_RATE=30 LARP_FRAME_GENERATION=off LARP_UPSCALER=off
-unset LARP_UPSCALER_SCALE LARP_FSR_PATH
-options=()
+unset LARP_UPSCALER_SCALE LARP_FSR_PATH LARP_XESS_FG
+if ((${#experiments[@]})); then
+    flags=$(IFS=,; echo "${experiments[*]}")
+    runtime+=(--uma "$flags")
+    echo "Requested UMA controls: $flags"
+fi
 if [[ -n $fsr ]]; then
     [[ -s $fsr/amd_fidelityfx_loader_dx12.dll ]] || { echo 'FSR loader missing' >&2; exit 2; }
     export LARP_FSR_PATH=$fsr LARP_UPSCALER=fsr LARP_UPSCALER_SCALE=0.667
@@ -48,4 +64,4 @@ if [[ -n $shortcut ]]; then
 fi
 printf 'Requested Series S, windowed 1280x720, cap 30, FG off, external upscaler %s\nExpected INI for captured title %s\n' "$LARP_UPSCALER" "$ini"
 [[ ! -e $ini ]] || sha256sum -- "$ini"
-exec bash "$root/linux/run.sh" "${preview[@]}" "$game" -- --console series-s
+exec bash "$root/linux/run.sh" "${preview[@]}" "$game" -- --console series-s "${runtime[@]}"

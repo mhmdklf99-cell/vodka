@@ -22,3 +22,5 @@ cmp "$ini" linux/uma/low.ini
 echo custom > "$ini"
 if "$start" --low "$dir/game path" 2>/dev/null; then exit 1; fi
 grep -qx custom "$ini"
+if "$start" --opt bogus "$dir/game path" 2>/dev/null; then exit 1; fi
+"$start" --trace --opt all "$dir/game path" | grep -Fx 'Requested UMA controls: trace,workers,schedule,prep,fence,reuse'
