@@ -1129,6 +1129,15 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
                 inline_lists += 1;
             }
         };
+        // Rearrange only the transient pending references. The original
+        // slots still decide submission order. Do not change required bits.
+        if crate::uma::on(crate::uma::policy::SCHEDULE)
+            && !largest_first() && pending.len() > crate::uma::WORKERS.load(Relaxed) as usize
+        {
+            let i = crate::uma::policy::steal_index(pending.iter().map(|r|
+                r.handed.load(Relaxed).saturating_sub(r.translated.load(Relaxed))));
+            pending[..=i].rotate_right(1);
+        }
         // Claim the first queued recording and leave the rest for workers.
         if let Some(rec) = promote_pending(&mut pending, &READY, largest_first()) {
             run_inline(rec);

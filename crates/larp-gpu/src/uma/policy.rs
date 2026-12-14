@@ -1,5 +1,6 @@
 //! Pure policies shared with standalone Linux regression tests.
 pub const TRACE: u32 = 1;
+pub const SCHEDULE: u32 = 4;
 pub const WORKERS: u32 = 2;
 
 pub fn parse(text: &str) -> Result<u32, String> {
@@ -10,6 +11,7 @@ pub fn parse(text: &str) -> Result<u32, String> {
     for flag in text.split(',') {
         bits |= match flag {
             "trace" => TRACE,
+            "schedule" => SCHEDULE,
             "workers" => WORKERS,
             _ => return Err(format!("unknown --uma option {flag:?}")),
         };
@@ -42,4 +44,22 @@ fn translator_bounds() {
     for n in 1..=128 {
         assert!((2..=translators(n, false)).contains(&translators(n, true)));
     }
+}
+
+// Prefer the greatest remaining work for the inline translator only
+// when batch pressure exceeds the pool. Stable ties preserve FIFO.
+pub fn steal_index(weights: impl Iterator<Item = u64>) -> usize {
+    weights
+        .enumerate()
+        .fold(
+            (0, 0),
+            |best, (i, n)| if n > best.1 { (i, n) } else { best },
+        )
+        .0
+}
+#[test]
+fn longest_stable() {
+    assert_eq!(parse("trace,schedule"), Ok(TRACE | SCHEDULE));
+    assert_eq!(steal_index([2, 6, 6, 1].into_iter()), 1);
+    assert_eq!(steal_index([0, 0].into_iter()), 0);
 }
