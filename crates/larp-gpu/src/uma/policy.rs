@@ -1,5 +1,6 @@
 //! Pure policies shared with standalone Linux regression tests.
 pub const TRACE: u32 = 1;
+pub const FENCE: u32 = 16;
 pub const PREP: u32 = 8;
 pub const SCHEDULE: u32 = 4;
 pub const WORKERS: u32 = 2;
@@ -12,6 +13,7 @@ pub fn parse(text: &str) -> Result<u32, String> {
     for flag in text.split(',') {
         bits |= match flag {
             "trace" => TRACE,
+            "fence" => FENCE,
             "prep" => PREP,
             "schedule" => SCHEDULE,
             "workers" => WORKERS,
@@ -88,4 +90,17 @@ fn same_duplicate_semantics() {
             v.iter().any(|&x| x != 0 && !seen.insert(x))
         );
     }
+}
+
+// Never treat the D3D12 device-removal sentinel as a completed submission.
+pub fn completed(done: u64, value: u64) -> bool {
+    done != u64::MAX && done >= value
+}
+#[test]
+fn fence_boundaries() {
+    assert_eq!(parse("fence"), Ok(FENCE));
+    assert!(!completed(6, 7));
+    assert!(completed(7, 7));
+    assert!(completed(8, 7));
+    assert!(!completed(u64::MAX, 7));
 }

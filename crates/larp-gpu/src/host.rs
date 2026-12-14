@@ -9534,6 +9534,11 @@ impl Host {
                 crate::residency::execute(graphics, &[Some(list.cast::<ID3D12CommandList>()?)]);
                 graphics.Signal(fence, sent)?;
                 self.card_sent(crate::queues::GRAPHICS);
+                if crate::uma::on(crate::uma::policy::FENCE)
+                    && crate::uma::policy::completed(fence.GetCompletedValue(), sent)
+                {
+                    return Ok(());
+                }
                 fence.SetEventOnCompletion(sent, event)?;
                 let _waiting = larp_tracy::zone!("wait: the card (a level read back)");
                 wait_card(event, "a mip level read back");
@@ -11468,10 +11473,19 @@ impl Host {
             unsafe {
                 let waited = self.send_lists(&mut submitted, crate::queues::GRAPHICS, group).and_then(|value| {
                     self.card_sent(crate::queues::GRAPHICS);
-                    self.fences[crate::queues::GRAPHICS].SetEventOnCompletion(value, self.event)
+                    let fence = &self.fences[crate::queues::GRAPHICS];
+                    // Check before arming the auto-reset event. Once armed,
+                    // always consume the notification, even if already done.
+                    if crate::uma::on(crate::uma::policy::FENCE)
+                        && crate::uma::policy::completed(fence.GetCompletedValue(), value)
+                    {
+                        return Ok(false);
+                    }
+                    fence.SetEventOnCompletion(value, self.event).map(|()| true)
                 });
                 match waited {
-                    Ok(()) => {
+                    Ok(false) => {}
+                    Ok(true) => {
                         working(false);
                         let _waiting = crate::submitzones::within(crate::submitzones::Kind::Landings);
                         let _noted = crate::stall::doing(crate::stall::Doing::CardWait, this_submission);
