@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Only package the named runtime, launch tools and license notices.
+set -euo pipefail
+name=${1:?baseline, trace or combined}
+case "$name" in baseline|trace|combined) ;; *) exit 2 ;; esac
+src=$(realpath -e -- "${2:?portable directory}")
+mkdir -p -- "${3:?output directory}"
+out=$(realpath -e -- "$3")
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+dest=$work/delivery/$name
+mkdir -p "$dest/linux/uma"
+cd "$src"
+for f in vodka.exe libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+    objdump -f "$f" | grep -q 'file format pei-x86-64'
+    cp -- "$f" "$dest/"
+done
+grep -aqF "VODKA-BUILD-ID:$name;" vodka.exe
+cp LICENSE "$dest/"
+cp linux/{common,run}.sh "$dest/linux/"
+cp linux/uma/{launch,low.ini,bench.py,build-gnu,Containerfile,check,test.sh,test_trace.py} "$dest/linux/uma/"
+for f in linux/run.sh linux/common.sh linux/uma/launch; do bash -n "$dest/$f"; done
+test -x "$dest/linux/uma/launch"
+test -x "$dest/linux/run.sh"
+test -x "$dest/linux/uma/bench.py"
+find shader-replace -type f -size +0c \( -name '*.dxil' -o -name '*.interface' -o -name '*.views' \) -exec cp --parents -t "$dest" -- {} +
+test "$(find "$dest/shader-replace" -type f -name '*.dxil' | wc -l)" -eq 109
+cp -r "$here/licenses" "$work/delivery/"
+cp "$here/../../linux/uma/README.md" "$work/delivery/"
+cd "$work/delivery"
+find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../SHA256SUMS
+mv ../SHA256SUMS .
+sha256sum --check --quiet SHA256SUMS
+cd "$work"
+file=VODKA-UMA-$name.tar.gz
+tar --owner=0 --group=0 --numeric-owner -czf "$out/$file" delivery
+cd "$out"
+sha256sum "$file" > "$file.sha256"
